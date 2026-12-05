@@ -7,6 +7,8 @@ final class ToastHover {
     var isHovered = false
     /// Set by the double-tap Shift shortcut: the Keep button flashes before the toast goes.
     var keepFlash = false
+    /// This is the toast double-tap Shift would keep, so its Keep button shows the shortcut.
+    var showsShortcut = false
 }
 
 /// Laid out to match a macOS alert-style notification. Measured from a Tahoe screenshot (2x):
@@ -55,7 +57,7 @@ struct ToastView: View {
             // Alert-style action column: two flat cells split by hairlines.
             Rectangle().fill(.separator).frame(width: 0.5)
             VStack(spacing: 0) {
-                actionCell(model.keepLabel, flash: hover.keepFlash, onKeep)
+                actionCell(model.keepLabel, shortcut: hover.showsShortcut ? "⇧⇧" : nil, flash: hover.keepFlash, onKeep)
                 Rectangle().fill(.separator).frame(height: 0.5)
                 actionCell(model.secondLabel, onSecond)
             }
@@ -100,15 +102,24 @@ struct ToastView: View {
         }
     }
 
-    private func actionCell(_ label: String, flash: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func actionCell(_ label: String, shortcut: String? = nil, flash: Bool = false,
+                            _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
-                .font(.system(size: 13))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .scaleEffect(flash ? 1.12 : 1)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 13))
+                if let shortcut {
+                    Text(shortcut)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Double-tap Shift")
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .scaleEffect(flash ? 1.12 : 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(ToastActionStyle())
         // The Keep cell is the card's top-right corner, so the flash follows its curve (no clipping, which

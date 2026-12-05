@@ -31,7 +31,9 @@ final class ToastCenter {
 
     private var toasts: [Toast] = []
     /// Double-tap Shift keeps the newest toast's file; set from settings.
-    var shiftKeeps = true
+    var shiftKeeps = true {
+        didSet { markShortcut() }
+    }
     private var shiftWatcher: Task<Void, Never>?
 
     private init() {}
@@ -44,6 +46,7 @@ final class ToastCenter {
             dismiss(oldest, relayout: false)
         }
         layout(appearing: toast)
+        markShortcut()
         startShiftWatcher()
         return ToastHandle(setPreview: { [weak toast] image in toast?.preview.image = image })
     }
@@ -53,7 +56,13 @@ final class ToastCenter {
         toasts.remove(at: i)
         toast.close()
         if relayout { layout(appearing: nil) }
+        markShortcut()
         if toasts.isEmpty { shiftWatcher?.cancel(); shiftWatcher = nil }
+    }
+
+    /// The shortcut hint goes on the Keep button of the toast double-tap Shift would act on: the newest.
+    private func markShortcut() {
+        for (i, t) in toasts.enumerated() { t.hover.showsShortcut = shiftKeeps && i == 0 }
     }
 
     /// Watches for a double tap of Shift, but only while a toast is on screen. The current modifier
@@ -122,7 +131,7 @@ final class ToastCenter {
 private final class Toast {
     let panel: ToastWindow
     private let model: ToastModel
-    private let hover = ToastHover()
+    let hover = ToastHover()
     let preview = ToastPreview()
     private weak var center: ToastCenter?
     private var timer: Task<Void, Never>?

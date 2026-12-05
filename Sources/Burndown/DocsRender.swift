@@ -227,10 +227,12 @@ enum DocsRender {
         let pngPreview = ToastPreview()
         pdfPreview.image = waitFor { await ImagePreview.thumbnail(of: pdf) }
         pngPreview.image = waitFor { await ImagePreview.thumbnail(of: png) }
-        func toast(_ url: URL, _ message: String, _ preview: ToastPreview) -> some View {
-            ToastView(model: ToastModel(fileURL: url, message: message, keepLabel: "Keep", secondLabel: "Expire in 15m",
-                                        dismissAfter: 8, onKeep: {}, onSecond: {}),
-                      hover: ToastHover(), preview: preview, onKeep: {}, onSecond: {}, onClose: {})
+        func toast(_ url: URL, _ message: String, _ preview: ToastPreview, newest: Bool = false) -> some View {
+            let hover = ToastHover()
+            hover.showsShortcut = newest
+            return ToastView(model: ToastModel(fileURL: url, message: message, keepLabel: "Keep",
+                                               secondLabel: "Expire in 15m", dismissAfter: 8, onKeep: {}, onSecond: {}),
+                             hover: hover, preview: preview, onKeep: {}, onSecond: {}, onClose: {})
                 // The real card is Liquid Glass, which does not render offscreen: stand in a light card.
                 .background {
                     RoundedRectangle(cornerRadius: ToastView.radius)
@@ -241,7 +243,7 @@ enum DocsRender {
         }
         // Stacked the way ToastCenter lays them out: newest on top, the 8 pt shadow padding overlapping.
         let stack = VStack(spacing: ToastCenter.spacing) {
-            toast(png, "\(png.lastPathComponent) will be trashed after 3 days", pngPreview)
+            toast(png, "\(png.lastPathComponent) will be trashed after 3 days", pngPreview, newest: true)
             toast(pdf, "\(pdf.lastPathComponent) will be trashed after 14 days", pdfPreview)
         }
         try snapshot(stack, name: "toast", into: out)
