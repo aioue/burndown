@@ -12,7 +12,7 @@ struct SettingsView: View {
     private var height: CGFloat {
         switch tab {
         case .general: 520
-        case .downloads: 220
+        case .downloads: 300
         case .screenshots: 346
         case .rules: 600
         case .activity: min(max(CGFloat(model.state.log.count), 3) * 30 + 24, 520)
@@ -22,7 +22,8 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralTab(model: model).tabItem { Label("General", systemImage: "gearshape") }.tag(Tab.general)
-            ScopeTab(title: "Downloads", d: $model.settings.downloads)
+            ScopeTab(title: "Downloads", d: $model.settings.downloads,
+                     keepElsewhere: $model.settings.keepDownloadsElsewhere)
                 .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }.tag(Tab.downloads)
             ScopeTab(title: "Screenshots", d: $model.settings.screenshots,
                      early: $model.settings.screenshotEarlyToast,
@@ -104,6 +105,7 @@ struct ScopeTab: View {
     let title: String
     @Binding var d: ScopeDefaults
     var early: Binding<Bool>?
+    var keepElsewhere: Binding<Bool>?
     var footnote: String?
 
     var body: some View {
@@ -119,6 +121,12 @@ struct ScopeTab: View {
                 Toggle("Show it as soon as the thumbnail appears", isOn: early)
                     .disabled(!d.showToast)
                 Text("macOS only saves a screenshot about 5 seconds after the thumbnail appears. This watches the system log to show the toast sooner (needs an admin account).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let keepElsewhere {
+                Toggle("Keep downloads saved outside Downloads", isOn: keepElsewhere)
+                    .disabled(!d.enabled)
+                Text("Downloads you save to another folder, such as the Desktop or a project, get the Keep tag instead of a timer.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let footnote { Text(footnote).font(.caption).foregroundStyle(.secondary) }

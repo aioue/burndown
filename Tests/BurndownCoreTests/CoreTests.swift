@@ -100,23 +100,33 @@ import Testing
         let f = dl.appendingPathComponent("a.txt")
         try "x".write(to: f, atomically: true, encoding: .utf8)
         let item = TrackedItem(path: f.path, scope: .download, due: nil, action: .wipe)
-        #expect(Expirer.expire(item, downloadsDir: dl) == .expired(trashedAt: nil))
+        #expect(Expirer.expire(item) == .expired(trashedAt: nil))
         #expect(!FileManager.default.fileExists(atPath: f.path))
     }
 
     @Test func missingFileIsUntracked() throws {
         let dl = try tempDir()
         let item = TrackedItem(path: dl.appendingPathComponent("gone").path, scope: .download, due: nil, action: .wipe)
-        #expect(Expirer.expire(item, downloadsDir: dl) == .untrack(reason: "missing"))
+        #expect(Expirer.expire(item) == .untrack(reason: "missing"))
     }
 
-    @Test func movedOutOfDownloadsIsLeftAlone() throws {
+    @Test func movedOutOfItsFolderIsLeftAlone() throws {
         let dl = try tempDir(), other = try tempDir()
-        let f = other.appendingPathComponent("a.txt")
+        let f = dl.appendingPathComponent("a.txt")
         try "x".write(to: f, atomically: true, encoding: .utf8)
-        let item = TrackedItem(path: f.path, scope: .download, due: nil, action: .wipe)
-        #expect(Expirer.expire(item, downloadsDir: dl) == .untrack(reason: "moved out of Downloads"))
-        #expect(FileManager.default.fileExists(atPath: f.path))
+        let item = TrackedItem(path: f.path, bookmark: FileMeta.bookmark(for: f), scope: .download, due: nil, action: .wipe)
+        let moved = other.appendingPathComponent("a.txt")
+        try FileManager.default.moveItem(at: f, to: moved)
+        #expect(Expirer.expire(item) == .untrack(reason: "moved out of its folder"))
+        #expect(FileManager.default.fileExists(atPath: moved.path))
+    }
+
+    @Test func downloadOutsideDownloadsExpires() throws {
+        let other = try tempDir()
+        let f = other.appendingPathComponent("saved-elsewhere.pdf")
+        try "x".write(to: f, atomically: true, encoding: .utf8)
+        let item = TrackedItem(path: f.path, bookmark: FileMeta.bookmark(for: f), scope: .download, due: nil, action: .wipe)
+        #expect(Expirer.expire(item) == .expired(trashedAt: nil))
     }
 
     @Test func keptFileIsLeftAlone() throws {
@@ -125,7 +135,7 @@ import Testing
         try "x".write(to: f, atomically: true, encoding: .utf8)
         try FileMeta.markKept(f)
         let item = TrackedItem(path: f.path, scope: .download, due: nil, action: .wipe)
-        #expect(Expirer.expire(item, downloadsDir: dl) == .untrack(reason: "kept"))
+        #expect(Expirer.expire(item) == .untrack(reason: "kept"))
         #expect(FileManager.default.fileExists(atPath: f.path))
     }
 
@@ -134,7 +144,7 @@ import Testing
         let f = other.appendingPathComponent("shot.png")
         try "x".write(to: f, atomically: true, encoding: .utf8)
         let item = TrackedItem(path: f.path, scope: .screenshot, due: nil, action: .wipe)
-        #expect(Expirer.expire(item, downloadsDir: dl) == .expired(trashedAt: nil))
+        #expect(Expirer.expire(item) == .expired(trashedAt: nil))
     }
 }
 
@@ -145,6 +155,7 @@ import Testing
         #expect(s.paused)
         #expect(s.keepLabel == "Hold")
         #expect(s.screenshotEarlyToast)
+        #expect(!s.keepDownloadsElsewhere)
         #expect(s.downloads.lifetime == .days(14))
     }
 
@@ -189,5 +200,50 @@ import Testing
 
     @Test func wipedEntriesCannotBeRestored() {
         #expect(!LogEntry(name: "a", action: .wipe, reason: "x", originalPath: "/a", trashedPath: nil).canRestore)
+    }
+}
+
+@Suite struct DownloadOriginTests {
+    @Test func parsesQuarantineTime() {
+        #expect(DownloadOrigin.quarantineDate("0281;6b143f43;Brave;2F2D5C72-05D5-44C3-A54D-0F02C806CD57")
+            == Date(timeIntervalSince1970: 0x6b143f43))
+        #expect(DownloadOrigin.quarantineDate("0281") == nil)
+        #expect(DownloadOrigin.quarantineDate("0281;zz;Brave;") == nil)
+    }
+
+    @Test func copiesBornLaterAreNotDownloads() {
+        let q = Date(timeIntervalSince1970: 1_000_000)
+        #expect(DownloadOrigin.isDownload(born: q.addingTimeInterval(-224), quarantined: q))
+        #expect(DownloadOrigin.isDownload(born: q.addingTimeInterval(60), quarantined: q))
+        #expect(!DownloadOrigin.isDownload(born: q.addingTimeInterval(86_400), quarantined: q))
+    }
+
+    @Test func freshDownloadNeedsMatchingQuarantine() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("origin-\(UUID())")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let f = d.appendingPathComponent("a.pdf")
+        try "x".write(to: f, atomically: true, encoding: .utf8)
+        #expect(!DownloadOrigin.isFreshDownload(atPath: f.path))
+        func quarantine(_ t: Date) {
+            let v = "0081;\(String(UInt64(t.timeIntervalSince1970), radix: 16));Safari;"
+            _ = setxattr(f.path, "com.apple.quarantine", v, v.utf8.count, 0, 0)
+        }
+        quarantine(Date())
+        #expect(DownloadOrigin.isFreshDownload(atPath: f.path))
+        quarantine(Date().addingTimeInterval(-86_400))
+        #expect(!DownloadOrigin.isFreshDownload(atPath: f.path))
+        #expect(!DownloadOrigin.isFreshDownload(atPath: d.path))
+    }
+
+    @Test func excludedPlaces() {
+        let home = "/Users/a", dl = "/Users/a/Downloads"
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/Downloads/x.pdf", downloadsDir: dl, home: home))
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/downloads/new folder/x.pdf", downloadsDir: dl, home: home))
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/Library/Mail Downloads/x.pdf", downloadsDir: dl, home: home))
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/Desktop/.hidden/x.pdf", downloadsDir: dl, home: home))
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/Desktop/x.pdf.download/x.pdf", downloadsDir: dl, home: home))
+        #expect(DownloadOrigin.isExcluded(path: "/Users/a/Applications/X.app/Contents/x.pdf", downloadsDir: dl, home: home))
+        #expect(!DownloadOrigin.isExcluded(path: "/Users/a/Desktop/x.pdf", downloadsDir: dl, home: home))
+        #expect(!DownloadOrigin.isExcluded(path: "/Users/a/Downloads-old/x.pdf", downloadsDir: dl, home: home))
     }
 }

@@ -132,6 +132,9 @@ public struct BurndownSettings: Codable, Sendable, Equatable {
     public var shiftKeeps = true
     /// Show the screenshot toast when the thumbnail appears rather than when the file is written.
     public var screenshotEarlyToast = true
+    /// Downloads saved outside ~/Downloads get the Keep tag instead of a lifetime: choosing a folder
+    /// other than Downloads is taken as meaning to keep the file.
+    public var keepDownloadsElsewhere = false
 
     public init() {}
 
@@ -162,6 +165,7 @@ public struct BurndownSettings: Codable, Sendable, Equatable {
         expireSoonMinutes = try c.decodeIfPresent(Double.self, forKey: .expireSoonMinutes) ?? d.expireSoonMinutes
         shiftKeeps = try c.decodeIfPresent(Bool.self, forKey: .shiftKeeps) ?? d.shiftKeeps
         screenshotEarlyToast = try c.decodeIfPresent(Bool.self, forKey: .screenshotEarlyToast) ?? d.screenshotEarlyToast
+        keepDownloadsElsewhere = try c.decodeIfPresent(Bool.self, forKey: .keepDownloadsElsewhere) ?? d.keepDownloadsElsewhere
     }
 
     public func defaults(for scope: Scope) -> ScopeDefaults {

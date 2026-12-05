@@ -24,11 +24,12 @@
   will be trashed after 14 days, each with Keep and Expire in 15m buttons">
 </p>
 
-When a file lands in `~/Downloads`, Burndown shows a small toast in the
-corner of the screen: **boarding-pass.pdf - Will be trashed after 14 days**,
-with **Keep** and **Expire in 15m** buttons. Ignore it and the file goes to
-the Trash in 14 days. Click **Keep** (or double-tap Shift) and it stays. It
-can do the same for macOS screenshots, wherever you save them.
+When a file lands in `~/Downloads`, or a download is saved anywhere else,
+Burndown shows a small toast in the corner of the screen:
+**boarding-pass.pdf - Will be trashed after 14 days**, with **Keep** and
+**Expire in 15m** buttons. Ignore it and the file goes to the Trash in 14
+days. Click **Keep** (or double-tap Shift) and it stays. It can do the same
+for macOS screenshots, wherever you save them.
 
 It is a native Swift app (SwiftUI and AppKit, no dependencies), event-driven
 rather than polling, and it makes no network connections.
@@ -39,6 +40,10 @@ rather than polling, and it makes no network connections.
   Mail, `curl`. In-progress downloads (`.crdownload`, `.part` and similar) and
   dotfiles are skipped, and it waits for a file's size to settle before it
   counts it. A new folder counts as one item.
+- **Catches downloads saved elsewhere** too, such as a browser's Save As to
+  the Desktop or a project folder, anywhere in your home folder outside
+  `~/Library`, or keeps them automatically if you prefer (Settings >
+  Downloads). See [Downloads outside Downloads](#downloads-outside-downloads).
 - **A toast for each new file** that looks like a macOS notification, showing
   the file's preview (images and PDFs) or icon, with **Keep** and a second
   button. You can drag the file straight out of the toast. Toasts stack in the
@@ -60,7 +65,8 @@ rather than polling, and it makes no network connections.
 - **Pause** stops tracking and expiry; the menu bar icon changes so you can
   see it is paused.
 - **Double-tap Shift** while a toast is showing to keep the newest file,
-  without reaching for the mouse. It can be turned off in Settings > General.
+  without reaching for the mouse. That toast's Keep button shows `⇧⇧` as a
+  reminder. It can be turned off in Settings > General.
 - **Customisable toast**: auto-dismiss time, button labels, and a second
   button that can be Expire in N minutes (the default, 15), Expire now,
   Snooze (by a number of days) or Reveal.
@@ -115,7 +121,7 @@ time, Keep button label, second button and its label">
 
 <img src="docs/images/settings-downloads.png" width="560" alt="Downloads
 settings: Track downloads, Expire after 14 days, When expired Move to Trash,
-Show a toast for each new file">
+Show a toast for each new file, Keep downloads saved outside Downloads (off)">
 
 <img src="docs/images/settings-activity.png" width="560" alt="Activity
 settings: a list of expired files with when each was trashed or wiped">
@@ -153,20 +159,22 @@ To try it without installing, `make run` builds and opens
 
 ## Permissions
 
-| What              | When                         | Why                      |
-| ----------------- | ---------------------------- | ------------------------ |
-| Downloads folder  | Launch                       | To see and remove files  |
-| Screenshot folder | Launch, if screenshots on    | To see screenshots there |
-| Admin account     | Early screenshot toast       | `log stream` needs one   |
-| Login item        | First run from /Applications | Launch at login          |
+| What               | When                         | Why                      |
+| ------------------ | ---------------------------- | ------------------------ |
+| Downloads folder   | Launch                       | To see and remove files  |
+| Desktop, Documents | Launch                       | Downloads saved there    |
+| Screenshot folder  | Launch, if screenshots on    | To see screenshots there |
+| Admin account      | Early screenshot toast       | `log stream` needs one   |
+| Login item         | First run from /Applications | Launch at login          |
 
 - **Folders**: Burndown asks for folder access when it starts, so the macOS
   prompts all appear at launch, not later when you open a menu. It touches
-  Downloads, your screenshot folder (Desktop by default) if screenshot
+  Downloads, Desktop and Documents, your screenshot folder if screenshot
   tracking is on, and any folder that already holds a tracked file. Without
-  Downloads access nothing is tracked. Screenshots are found with Spotlight,
-  which hides results from protected folders such as Desktop and Documents
-  until the app has been given access.
+  Downloads access nothing in Downloads is tracked. Downloads saved elsewhere
+  and screenshots are found with Spotlight, which hides results from
+  protected folders such as Desktop and Documents until the app has been
+  given access.
 - **Admin account**: for the early screenshot toast, Burndown runs
   `/usr/bin/log stream` as a child process to catch the moment a screenshot
   is taken, and macOS only lets admin accounts stream the system log. On a
@@ -196,7 +204,8 @@ it alone (it just stops tracking it) if:
 
 - the file no longer exists
 - the file has the `Keep` tag
-- a download has been moved out of `~/Downloads` (you have filed it)
+- a download has been moved out of the folder it arrived in (you have
+  filed it)
 
 Otherwise it does what the rule or default says:
 
@@ -210,7 +219,7 @@ Screenshots are tracked wherever they are, even after you move them, so tag
 a screenshot `Keep` if you want to hold on to it.
 
 Only files that arrive while Burndown is running are tracked. Files already
-in Downloads when it starts are left alone, and so are files that arrive
+there when it starts are left alone, and so are files that arrive
 while it is paused. If the Mac was asleep or Burndown was not running when a
 file came due, it is handled on wake or at the next launch. If a file cannot
 be removed, Burndown tries again an hour later.
@@ -237,6 +246,27 @@ included.
 
 A file's lifetime is fixed when it arrives, so editing a rule or a default
 affects new files, not ones already tracked.
+
+### Downloads outside Downloads
+
+Browsers, AirDrop and Mail mark what they save with where it came from
+(`kMDItemWhereFroms`) and a quarantine flag stamped with the time of the
+download. A live Spotlight query finds new files with a "Where from"
+anywhere in your home folder except `~/Downloads` (watched directly) and
+`~/Library` (app data). A file only counts if it was created within 5
+minutes of its quarantine time: copying a downloaded file, or extracting an
+archive, carries both marks over to a file created later, and that copy is
+not a new download. Folders and anything inside an app bundle are never
+tracked, so an app you dragged to Applications is safe.
+
+With **Keep downloads saved outside Downloads** on (Settings > Downloads),
+these files get the `Keep` tag straight away instead of a lifetime, and no
+toast: saving somewhere other than Downloads is taken as meaning to keep the
+file. A download that was tracked in Downloads and then moved elsewhere is
+not tagged; it is simply no longer expired.
+
+Downloads that carry no "Where from", such as `curl` and most command-line
+tools, are only caught in `~/Downloads`.
 
 ### Screenshots and the early toast
 
@@ -285,8 +315,8 @@ To uninstall, turn off **Launch at login**, quit Burndown, then delete
   it is allowed in System Settings > Privacy & Security.
 - **Top level only**: files inside subfolders of Downloads are not tracked
   on their own; a new folder is one item.
-- **Screenshot tracking needs Spotlight** to be indexing the folder they are
-  saved in.
+- **Screenshot tracking and downloads outside Downloads need Spotlight** to
+  be indexing the folder they are saved in.
 
 ## Development
 

@@ -21,6 +21,7 @@ final class AppModel {
 
     private let downloadsDir = Expirer.defaultDownloads
     private var downloadsWatcher: DownloadsWatcher?
+    private var originWatcher: DownloadOriginWatcher?
     private var screenshotWatcher: ScreenshotWatcher?
     private var screenshotLogWatcher: ScreenshotLogWatcher?
     /// Early screenshot toasts waiting for their file (macOS writes it ~5 s after the thumbnail appears).
@@ -65,6 +66,13 @@ final class AppModel {
         }
         watcher.start()
         downloadsWatcher = watcher
+        // Downloads saved anywhere else. From launch on, like the Downloads watcher, so files that were
+        // already there (or moved in later with an older birth date) are never picked up.
+        let origin = DownloadOriginWatcher(since: Date(), downloadsDir: downloadsDir) { [weak self] url in
+            self?.downloadedElsewhere(url)
+        }
+        origin.start()
+        originWatcher = origin
         syncScreenshots()
         requestFolderAccess()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -82,7 +90,9 @@ final class AppModel {
     private func requestFolderAccess() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let prefs = UserDefaults(suiteName: "com.apple.screencapture")
-        var folders: [String] = [downloadsDir.path]
+        // Desktop and Documents too: browsers can save downloads there, and Spotlight hides them until then.
+        var folders: [String] = [downloadsDir.path, home.appendingPathComponent("Desktop").path,
+                                 home.appendingPathComponent("Documents").path]
         if state.settings.screenshots.enabled {
             folders.append(((prefs?.string(forKey: "location") ?? home.appendingPathComponent("Desktop").path)
                 as NSString).expandingTildeInPath)
@@ -105,8 +115,7 @@ final class AppModel {
     // MARK: Tracking
 
     func track(_ url: URL, scope: Scope, toast: Bool = true) {
-        guard !state.settings.paused else { return }
-        guard !state.items.contains(where: { $0.path == url.path }) else { return }
+        guard !state.settings.paused, !isTracked(url) else { return }
         // Kept files (e.g. screenshots re-reported after a relaunch) are never re-tracked.
         guard !FileMeta.hasKeepTag(url) else { return }
         let info = FileMeta.info(for: url, scope: scope)
@@ -135,6 +144,27 @@ final class AppModel {
         }
         let d = state.settings.defaults(for: scope)
         if toast, d.showToast, life.seconds != nil { showToast(for: item, lifetime: life) }
+    }
+
+    /// Also matched by where each item is now: a download moved between watched places (out of Downloads
+    /// into Documents, say) is reported again by the other watcher but is still the same file.
+    private func isTracked(_ url: URL) -> Bool {
+        state.items.contains {
+            $0.path == url.path || FileMeta.resolve(path: $0.path, bookmark: $0.bookmark).path == url.path
+        }
+    }
+
+    /// A download saved outside ~/Downloads: tracked like any other, or tagged Keep when that option is
+    /// on. A tracked download moved out of Downloads is left as it is (expiry untracks it).
+    private func downloadedElsewhere(_ url: URL) {
+        let s = state.settings
+        guard s.keepDownloadsElsewhere else { track(url, scope: .download); return }
+        guard !s.paused, s.downloads.enabled, !isTracked(url) else { return }
+        do {
+            try FileMeta.markKept(url)
+        } catch {
+            NSLog("Burndown: could not tag \(url.lastPathComponent): \(error.localizedDescription)")
+        }
     }
 
     // MARK: Early screenshot toast
@@ -310,7 +340,7 @@ final class AppModel {
     }
 
     private func process(_ item: TrackedItem, reason: String) {
-        switch Expirer.expire(item, downloadsDir: downloadsDir) {
+        switch Expirer.expire(item) {
         case .expired(let trashedAt):
             let was = FileMeta.resolve(path: item.path, bookmark: item.bookmark).path
             state.appendLog(LogEntry(name: item.name, action: item.action, reason: reason,

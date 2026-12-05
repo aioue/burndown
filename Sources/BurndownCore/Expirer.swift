@@ -9,17 +9,17 @@ public enum ExpireResult: Equatable, Sendable {
 }
 
 public enum Expirer {
-    /// Applies the safety checks, then trashes or wipes. Never acts on kept files, files that
-    /// have left Downloads, or files that no longer exist.
-    public static func expire(_ item: TrackedItem, downloadsDir: URL = defaultDownloads,
-                              fileManager fm: FileManager = .default) -> ExpireResult {
+    /// Applies the safety checks, then trashes or wipes. Never acts on kept files, downloads that
+    /// have left the folder they arrived in (moving one is how you file it away), or files that no
+    /// longer exist.
+    public static func expire(_ item: TrackedItem, fileManager fm: FileManager = .default) -> ExpireResult {
         let url = FileMeta.resolve(path: item.path, bookmark: item.bookmark)
         guard fm.fileExists(atPath: url.path) else { return .untrack(reason: "missing") }
         if FileMeta.hasKeepTag(url) { return .untrack(reason: "kept") }
         if item.scope == .download {
-            let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
-            if parent != downloadsDir.resolvingSymlinksInPath().standardizedFileURL {
-                return .untrack(reason: "moved out of Downloads")
+            func folder(_ u: URL) -> URL { u.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL }
+            if folder(url) != folder(URL(fileURLWithPath: item.path)) {
+                return .untrack(reason: "moved out of its folder")
             }
         }
         do {
